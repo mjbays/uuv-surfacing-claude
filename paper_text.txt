@@ -1,0 +1,1045 @@
+
+=====PAGE 1=====
+Contents lists available at ScienceDirect
+Ocean Engineering
+journal homepage: www.elsevier.com/locate/oceaneng
+Research paper
+Optimal UUV surfacing in uncertain environments with spatio-temporal 
+maritime traﬃc 
+Jorge G. Jimenez
+ a,∗, Ethan N. Evans
+ b, Matthew J. Bays
+ b, Daniel J. Stilwell
+ c, 
+Mingyu Kim
+ d, Harun Yetkin
+ c,e
+a Johns Hopkins University Applied Physics Laboratory, Laurel, MD, USA
+b Naval Surface Warfare Center, Panama City Division, Panama City, FL, USA
+c Bradley Department of Electrical & Computer Engineering, Virginia Tech, Blacksburg, VA, USA
+d Department of Electrical & Computer Engineering, Georgia Southern University, Statesboro, GA, USA
+e College of Engineering & Technology, University of Doha for Science & Technology, Qatar
+a r t i c l e  i n f o
+Keywords:
+Path planning
+Unmanned underwater vehicles
+Decision making under uncertainty
+Point processes
+ a b s t r a c t
+This work presents a framework for scheduling when and where to surface unmanned underwater vehicles (UUV) 
+to acquire GPS measurements. We consider applications where an UUV travels to a goal location and must 
+surface intermittently along its trajectory for localization. The main challenge in this work is balancing navigation 
+uncertainty with an increasing probability of collision with surface vessels. That is, a growing position error in the 
+absence of GPS aﬀects the ability to properly determine that a surfacing location is safe. Our approach models 
+historical maritime traﬃc as a spatio-temporal Poisson process and quantiﬁes surfacing safety as a function 
+of expected traﬃc density. We deﬁne functional dependence between uncertainty and safety to address our 
+challenge and formally prove the validity of our approach. The main contribution of our work is a versatile 
+surfacing planner that enforces a user-deﬁned safety bound in the presence of uncertainty, admits for variable 
+UUV traversal speed, and time-of-arrival constraints. Our approach uses real maritime traﬃc data from 2018 to 
+ﬁt our model. Performance is evaluated by simulating an UUV traversing and surfacing along the optimized path 
+using March 2019 and 2022 data as evaluation periods.
+1.  Introduction
+To maintain accurate navigation while submerged, unmanned un-
+derwater vehicles (UUVs) primarily rely on inertial navigation systems 
+(INS), which accumulate error over time (Kinsey et al., 2006). Numerous 
+strides have been made to increase subsea navigation performance, from 
+sensor fusion techniques to improving the quality of sensors/electron-
+ics (Paull et al., 2014; Jalving et al., 2004). Still, the simplest method to 
+improve navigation is to surface an UUV and obtain a GPS ﬁx. While sur-
+facing is the straightforward and eﬀective option, the vehicle is at risk 
+of colliding with surface vessels (Pereira et al., 2011, 2013). In practice, 
+traditional mission planning approaches largely treat surfacing as a pe-
+riodic requirement and do not consider maritime traﬃc patterns that 
+vary both spatially and temporally. This work presents an extension of 
+our prior work on planning when and where to surface an UUV along 
+the way to a goal location using a maritime traﬃc model to balance 
+navigation performance and surfacing safety (Jimenez et al., 2023).
+Planning when and where to surface requires a calculated balance 
+between the risk of surfacing and the beneﬁt that deviating from a mis-
+∗ Corresponding author.
+ E-mail address: jorge.jimenez@jhuapl.edu (J.G. Jimenez).
+sion to improve navigation has on the underlying mission. On-board 
+autonomy must ensure that surfacing does not lead to mission failure 
+through collision–a task that is further complicated in congested envi-
+ronments. Ideally, on-board autonomy will incorporate information on 
+the expected presence of maritime traﬃc to schedule when and where to 
+surface such that ineﬃcient/redundant and insuﬃcient surfacing deci-
+sions are avoided. That is, a surfacing should only occur if it ensures mis-
+sion success and not solely because it is feasible. Our approach models 
+historical maritime traﬃc data as a spatio-temporal point process, allow-
+ing on-board autonomy to anticipate traﬃc intensity at diﬀerent times 
+and locations. This enables informed decision making so that, rather 
+than surfacing at ﬁxed intervals, an UUV can adapt its route to surface 
+in low risk areas.
+Maritime traﬃc modeling has been studied extensively in recent 
+years, driven in part by the availability of data from the Automatic Iden-
+tiﬁcation System (AIS). Existing approaches involve the extraction and 
+analysis of ship trajectories from AIS data to form trajectory clusters 
+and estimate spatial densities (Pallotta et al., 2013; Ristic et al., 2008). 
+These approaches primarily focus on vessel motion analysis for route
+https://doi.org/10.1016/j.oceaneng.2025.122464
+Received 23 March 2025; Received in revised form 27 July 2025; Accepted 9 August 2025
+Ocean Engineering 341 (2025) 122464 
+Available online 11 September 2025 
+0029-8018/© 2025 Elsevier Ltd. All rights are reserved, including those for text and data mining, AI training, and similar technologies. 
+=====PAGE 2=====
+J.G. Jimenez et al.
+prediction and the detection of anomalous trajectories. The authors 
+of Zhang and Li (2022) proposed an online framework to capture 
+changes in maritime traﬃc that evolve over time. While eﬀective, the 
+approach requires extensive processing of raw AIS data and trajectory 
+clusters used in the model varied greatly depending on parameter se-
+lection. In our application, poor surfacing decisions can lead to mis-
+sion failure and we seek to avoid volatile discrepancies in our model 
+due to suboptimal parameter choice. More recently, deep learning and 
+transformer-based architectures have also been applied to maritime traf-
+ﬁc modeling and have shown improvements over conventional meth-
+ods (Donandt et al., 2022; Wang et al., 2024). These approaches are 
+shown to accurately predict vessel trajectories at the cost of increased 
+computational cost for model generation, which is undesirable given the 
+computational resources on-board an UUV.
+UUV position error aﬀects the ability to accurately determine that a 
+planned surfacing location remains safe over time. Therefore, it is also 
+necessary to formally account for the change in safety as a function of 
+the increasing UUV position error. In terms of model requirements and 
+application, the approach most comparable to ours is presented in a se-
+ries of works by the authors of Pereira et al. (2011, 2013), Hollinger 
+et al. (2015). In their work, the authors generate a risk map using an 
+occupancy grid and quantify risk as the likelihood that vessels are con-
+tained within a particular grid cell. Their approach models the inﬂuence 
+of position error on risk by accounting for the expected position drift due 
+to ocean currents and spatially diﬀusing the risk map prior to planning. 
+However, temporal variations in maritime traﬃc are not included in 
+their risk map.
+Prior work by the authors proposed an inhomogeneous Poisson pro-
+cess to model spatially varying maritime traﬃc in a region of inter-
+est (Kim et al., 2023b,a) and has been applied to schedule surfacing lo-
+cations along a trajectory (Jimenez et al., 2023). The results of our prior 
+work showed as much as a 66 % reduction in the number of surfacings, 
+30 % reduction in total distance-traveled, and 44 % reduction of colli-
+sion risk compared to the approach in Pereira et al. (2011). The limit-
+ing factor in our prior surfacing work is in the assumed time-invariance. 
+As maritime traﬃc varies throughout the day and UUV speed is typi-
+cally around two knots, temporal variations in traﬃc density should be 
+considered when traversing/operating over meaningful distances and 
+periods. Failure to account for temporal variations may result in: 1) a 
+level of maritime traﬃc surrounding a surfaced UUV exceeding a de-
+sired maximum; and 2) suboptimal planning with respect to, for ex-
+ample, the number of surfacings and distance traveled due to over or 
+under estimating the expected number of vessels. This work addresses 
+the limitations of our prior work, extending versatility and performance 
+by modeling maritime traﬃc as an inhomogeneous spatio-temporal
+process.
+A spatio-temporal point process, in particular an inhomogeneous 
+Poisson process, provides a mathematically rigorous and computation-
+ally tractable framework for modeling the occurrence of discrete events 
+in space and time (Snyder and Miller, 1995; Chiu et al., 2013). In 
+our context, each observed vessel location-time pair (from AIS data) 
+is treated as a realization of a point event. The point process is char-
+acterized by an intensity function that captures the expected rate of 
+vessel appearances per unit time and area, admitting both spatial con-
+gestion and temporal variation. A drawback of the Poisson model is the 
+assumed conditional independence between events and, unlike exist-
+ing approaches, does not admit direct modeling of vessel interactions 
+and sequential dependence. More advanced point process models such 
+as the Cox or Hawkes processes allow for such dependencies, but at 
+signiﬁcantly increased model complexity and computational cost (Chiu 
+et al., 2013). Our application considers an UUV platform that remains 
+submerged apart for brief periods to obtain a GPS ﬁx in areas with min-
+imal maritime traﬃc. Hence, we argue that average vessel density per 
+unit time and area provides suﬃcient information to evaluate safety for 
+surfacing applications and ﬁne-grained predictive trajectories from al-
+ternative models are not necessary.
+The main contribution of this work is a framework for scheduling 
+UUV surfacing that we believe can be used as part of an overall au-
+tonomy mission planner or as a standalone autonomous behavior for 
+in-stride surfacing decisions. Our approach leverages temporal varia-
+tions in maritime traﬃc to increase the versatility of our work by ad-
+mitting functionality for: 1) variable UUV speed to avoid high traﬃc 
+periods; 2) user speciﬁed time-of-arrival; and 3) a discussion on var-
+ious optimization criteria for ingress planning. Similar to our earlier 
+work, our optimization seeks to ﬁnd the shortest path consisting of the 
+minimum number of surfacings along the way to a goal location such 
+that the UUV satisﬁes user-deﬁned constraints on safety and navigation
+performance.
+A crucial underpinning of our approach is our method for modeling 
+the eﬀects of accumulated uncertainty on safety (of a surfacing) denoted 
+as uncertainty-induced safety. As the decision to surface is deferred, the 
+error between a planned and actual surfacing location increases in the 
+absence of GPS updates. Failure to account for this error can lead to a 
+surfacing in regions with high traﬃc density. Functional dependence be-
+tween navigation uncertainty and safety is established in our deﬁnition 
+of uncertainty-induced safety, which allows us to formally account for 
+error growth. Compared to scalarization approaches, our optimization 
+complexity is simpliﬁed by placing a restriction on uncertainty-induced 
+safety rather than on uncertainty and safety separately. This allows us 
+to enforce a user-deﬁned bound on safety while limiting the number of 
+surfacings by allowing on-board autonomy to leverage expected traﬃc 
+density along a trajectory.
+We evaluate the eﬀectiveness of our approach in simulation using 
+real data. Our spatio-temporal model is generated using historical mar-
+itime traﬃc data from the ﬁrst ﬁve months of 2018 in two areas of 
+operation (AOs): 1) oﬀ the coast of southern California, USA; and 2) 
+oﬀ the coast of Southern New England, USA. In each AO, we generate 
+paths consisting of a sequence of surfacings (consisting of time and lo-
+cation) along the way to a goal under various user-speciﬁed planning 
+constraints. Data from March 2019 and March 2022 is used to eval-
+uate the safety of the planned paths. Speciﬁcally, we simulate a ve-
+hicle traversing the paths, accumulating uncertainty, and surfacing at 
+each identiﬁed location and time-period for each day in the two eval-
+uation months. Our performance evaluation metric counts the number 
+of times the (Euclidean) neighborhood about the surfaced UUV did not 
+contain any vessels. This metric numerically evaluates our deﬁnition of 
+uncertainty-induced safety that is used for planning. The results show 
+that our approach identiﬁed the optimal sequence of surfacings satisfy-
+ing all planning constraints.
+This paper is organized as follows. We present our problem and pre-
+liminaries for our approach in Sections 2 and 3, respectively. A formal 
+analysis of our deﬁnition of safety and the variation of safety as a func-
+tion of uncertainty is shown in Section 4. We extend our surfacing solu-
+tion to spatio-temporal traﬃc models in Section 5 and present our pro-
+posed additions to versatility and functionality in Section 5.2.2. Lastly, 
+numerical results of simulations using real data and our concluding re-
+marks are presented in Sections 6 and 7, respectively.
+2.  Problem formulation
+An unmanned underwater vehicle (UUV) is tasked with navigating 
+from an ingress location to a goal location. While submerged, on-board 
+sensors are used to estimate the location of the UUV. We assume that 
+the on-board sensors enable UUV velocity to be measured relative to the 
+sea-ﬂoor and that the magnitude of ocean currents do not exceed the 
+maximum speed of the UUV. That is, the UUV can navigate at any ad-
+missible speed without saturating the input to its propulsion controller. 
+Therefore, position error contributions from currents and arrival at a 
+surfacing location outside a planned time window are not considered in 
+this work.
+Still, estimation error grows over time in the absence of position 
+measurements from GPS and the UUV must surface periodically to cor-
+Ocean Engineering 341 (2025) 122464 
+2 
+=====PAGE 3=====
+J.G. Jimenez et al.
+rect for accumulated navigation error. The relative beneﬁt of a GPS
+update must consider the possibility that the UUV collides with vessels. 
+The area of operation (AO)  ⊆ ℝ2 may contain regions where mar-
+itime traﬃc is dense and safe surfacing locations may be sparse. This 
+work seeks to schedule the minimum number of surfacings such that 
+navigation uncertainty and probability of collision remain at acceptable 
+levels. Ideally, extensive deviations to surface should be minimized to 
+reduce mission time and energy expenditure. Conversely, continuously 
+deferring the decision to surface results in unbounded navigation error 
+growth. Therefore, our approach must incorporate knowledge of mar-
+itime traﬃc and balance the beneﬁt of surfacing with that of remaining 
+submerged to avoid collisions and suboptimal surfacing decisions.
+3.  Preliminaries
+3.1.  Spatial point process
+An inhomogeneous Poisson point process on  is a random pro-
+cess characterized by an assumed continuous intensity function 𝜆 ∶  →
+[0, ∞). This is a random process such that for any subset  ⊆ , 𝑁
+denotes the Poisson-distributed random variable corresponding to the 
+number of points in 
+Pr[𝑁 = 𝑛] = (Λ)𝑛
+𝑛! 𝑒−Λ , (1)
+where 𝑛 ∈ ℕ ∪ {0} and the intensity
+Λ = ∫
+𝜆(𝐬)𝑑𝐬, (2)
+is the realization of 𝑁. That is, Λ ∶= 𝔼[𝑁] is the expected number 
+of points in .
+3.2.  Spatio-temporal process
+A spatio-temporal Poisson point process has an assumed continuous 
+intensity function 𝜆(𝐬, 𝑡) ∶  ×  → [0, ∞). In this work, we assume that 
+the intensity function is separable and can be factorized into spatial and 
+temporal components (González et al., 2016a). That is,
+𝜆(𝐬, 𝑡) = 𝜆 (𝑠)𝜆 (𝑡), (3)
+where 𝜆 (⋅) and 𝜆 (⋅) denote the spatial and temporal intensity func-
+tions, respectively. We further assume that 𝜆 (⋅) ∈ 𝐶 2. The temporal in-
+tensity for time-period 𝜏 ⊆   is
+Λ𝜏 = ∫𝜏
+𝜆 (𝑡)𝑑𝑡. (4)
+As a consequence of our assumption on separability, it follows that the 
+spatio-temporal intensity in some  during 𝜏 takes form
+Λ,𝜏 =
+(
+∫
+𝜆 (𝐬)𝑑𝐬
+)(
+∫𝜏
+𝜆 (𝑡)𝑑𝑡
+)
+= Λ Λ𝜏 .
+(5)
+The spatio-temporal random variable on the number of points also fol-
+lows the Poisson distribution
+Pr[𝑁,𝜏 = 𝑛] =
+(Λ,𝜏 )𝑛
+𝑛! 𝑒−Λ,𝜏 . (6)
+Similarly, Λ,𝜏 ∶= 𝔼[𝑁,𝜏 ] is interpreted as the expected number of 
+points in  × 𝜏.
+3.3.  Maritime traﬃc model
+In this work, we model maritime traﬃc as a spatio-temporal point 
+process, where vessel locations over time are the so-called points. Specif-
+ically, we use historical maritime traﬃc data provided by the auto-
+matic identiﬁcation system (AIS) to estimate the spatio-temporal in-
+tensity function characterizing a typical day in the AO. Moreover, we 
+assume that in aggregate, temporal variations rise and fall in unison 
+throughout the AO, i.e., spatially. This assumption is necessary to sat-
+isfy our factorization of 𝜆(𝐬, 𝑡) into spatial and temporal components. Our 
+assumption on temporal variations may not hold for every subset of the 
+AO and, we refer the reader to González et al. (2016a) for information 
+on additional point process models that can accommodate various other 
+phenomena.
+As a consequence of our assumptions and model choice, information 
+provided by 𝜆(𝐬, 𝑡) and Λ,𝜏 corresponds to the expected rate and num-
+ber of ship contacts, respectively. Hence, Λ,𝜏 , is an upper bound for 
+the expected number of ships in a given subset (i.e., Euclidean neigh-
+borhood) and time-period. The number of contacts in  × 𝜏 depends on 
+the duration that each vessel loiters in . Thus, a neighborhood with 
+a single slow-moving vessel may contain a greater number of contacts 
+than a neighborhood with several fast-moving vessels. As our goal is 
+to avoid vessels and high shipping density areas, accounting for the in-
+creased presence of vessels in any , whether from multiple contacts of 
+a single or multiple vessels, is the objective of this work.
+4.  Surfacing safety
+While surfaced, the probability that the UUV collides with a vessel 
+can be said to be proportional with the number of vessels about the UUV. 
+Thus, surfacing in a region containing no vessels is considered safe. In 
+our application, a desired minimum acceptable distance to surrounding 
+vessels is used to deﬁne the region over which safety is evaluated. Let 
+(𝐩) ⊂  be a neighborhood of user-deﬁned radius 𝑟 about an arbitrary 
+surfacing location 𝐩. Similarly, let 𝜏 = [𝑡1, 𝑡1 + Δ𝑡] denote the surfacing 
+period with duration Δ𝑡. By deﬁnition, the so-called void probability
+𝜈((𝐩), 𝜏) = Pr[𝑁(𝐩),𝜏 = 0]
+= 𝑒
+−
+(
+∫(𝐩) 𝜆 (𝐬)𝑑𝐬
+)(∫𝜏 𝜆 (𝑡)𝑑𝑡)
+= 𝑒−Λ(𝐩),𝜏 ,
+(7)
+is the probability that no vessels are in (𝐩) during 𝜏. We adopt Eq. (7) 
+as our deﬁnition of safety and use it as a metric to quantify the safety of 
+surfacing at any location 𝐩 for any time-period 𝜏. The maximum safety, 
+𝜈((𝐩), 𝜏) = 1 , coincides with Λ(𝐩),𝜏 = 0. Similarly, safety decays to zero 
+as Λ(𝐩),𝜏 increases. Naturally, the complement of Eq. (7) can be inter-
+preted as risk. As duals, an increase in safety corresponds to a decrease 
+in risk. While the concept of risk is more widely used in optimization 
+problems, the concept of safety is adopted in this work to maintain con-
+sistency with the deﬁnitions leveraged from point-process theory.
+4.1.  Navigation uncertainty and safety
+We assume that the UUV is equipped with an inertial navigation sys-
+tem (INS) to estimate the position 𝐱 ∈  of the UUV while submerged. 
+The performance of a commercial INS is typically speciﬁed by the cir-
+cular error probability (CEP), i.e., the radius of a circle about an es-
+timate where the probability that the vehicle lies within the circle is 
+50 %. When traversing a segment at a constant velocity, the CEP radius 
+grows approximately linear with distance-traveled and is speciﬁed by 
+a percentage 𝜙 of the distance. For example, traversing a segment of 
+𝑑 nautical miles (NM) corresponds to a CEP of 𝜙𝑑 NM. The CEP per-
+centage is generally 0.1 % for a state-of-the-art INS, but can exceed 2 %
+depending on the quality of inertial sensors and whether velocity mea-
+surements relative to the sea-ﬂoor are available. Assuming the belief 
+in UUV position is characterized by an isotropic Gaussian distribution 
+𝑔 centered at ̄𝐱 = [ ̄ 𝜂,̄𝜉]𝖳, the CEP radius is related to the standard de-
+viation via 𝜎 = (0.849𝜙𝑑) (Bar-Shalom et al., 2001). Thus, the diagonal 
+terms of the covariance matrix are 𝜎2.
+4.2.  The dynamics of safety
+Uncertainty in the error between a planned and an actual surfacing 
+location is a consequence of the UUV’s navigation uncertainty, which 
+Ocean Engineering 341 (2025) 122464 
+3 
+=====PAGE 4=====
+J.G. Jimenez et al.
+grows over time between GPS updates. Left unaccounted, the uncer-
+tainty may lead to a surfacing far beyond an intended region–possibly 
+within a high traﬃc region. This work seeks to precisely model the inﬂu-
+ence that navigation error has on safety to prevent a surfacing decision 
+that is only considered safe in the absence of uncertainty. We assume 
+that temporal uncertainty of a surfacing event from the on-board clock 
+is negligible and the focus on safety with respect to spatial uncertainty.
+Neighborhoods over which we evaluate safety are centered about 
+planned surfacing locations which, in the presence of uncertainty, are 
+associated with the probability distribution of the UUV position. In other 
+words, to precisely capture the role of uncertainty on safety, 𝐩 ∼ 𝑔𝜎 (𝐬)
+must be accounted for when evaluating Λ(𝐩). As shown in Berger and 
+Casella (2001, Ch. 2), we quantify the role of uncertainty by evaluating
+𝔼𝐩 ∼𝑔𝜎 (𝐬)
+[Λ(𝐩)
+] = ∫
+Λ(𝐩)𝑔𝜎 (𝐬)𝑑𝐬
+= ∫
+(
+∫(𝐩)
+𝜆 (𝐬′)𝑑𝐬′
+)
+𝑔𝜎 (𝐬)𝑑𝐬
+= ∫(𝐩)
+(
+∫
+𝜆 (𝐬′)𝑔𝜎 (𝐬 − 𝐬′)𝑑𝐬′
+)
+𝑑𝐬
+= ∫(𝐩)
+(𝜆 ∗ 𝑔𝜎
+)(𝐬)𝑑𝐬
+= ∫(𝐩)
+̃𝜆 (𝐬)𝑑𝐬
+= ̃Λ(𝐩),
+(8)
+where ̃𝜆 is the convolution of 𝜆 with 𝑔𝜎 and ̃Λ is the uncertainty-
+conditioned intensity.
+For consistency, we denote safety with respect to a diﬀused inten-
+sity (uncertainty-induced safety) as ̃ 𝜈(⋅, ⋅). By the Displacement Theo-
+rem (Kingman, 1992), the convolution in Eq. (8) diﬀuses the original 
+intensity function and ̃𝜆 is a new, valid, uncertainty-conditioned spa-
+tial intensity function. As a result, we establish functional dependence 
+between Λ(𝐩),𝜏 and 𝜎 to model the role of uncertainty on safety. In-
+tuitively, we expect that an increase in uncertainty will correspond to 
+an decrease in safety. The hypothesized decrease in safety is caused 
+by a decrease in the probability that 𝑁(𝐩) in Eq. (7) is zero such that 
+Λ(𝐩) < ̃Λ(𝐩). However, such a relation does not always hold.
+Theorem 1. Let ∇2 denote the Laplacian. For any ﬁnite 𝜎 > 0, if a neigh-
+borhood (𝐩) satisﬁes,
+∫(𝐩)
+∇2𝜆 (𝐬)𝑑𝐬 > 0, (9)
+then
+Λ(𝐩) < ̃Λ(𝐩). (10)
+Proof.  (Proof of Theorem 1:) Notice that ̃𝜆 is the solution to the partial 
+diﬀerential equation (Evans, 2010, Ch. 2) (commonly referred to as the 
+heat equation)
+𝜕
+𝜕𝑘 𝑢(𝐬, 𝑘) = 𝛼∇2𝑢(𝐬, 𝑘), (11)
+where 𝑘 = 𝜎2∕2𝛼, 𝛼 ∈ ℝ > 0 is a constant, and
+𝑢(𝐱, 𝑘) =
+{
+𝜆 (𝐬), 𝑘 = 0
+(𝜆 ∗ 𝑔√
+2𝛼𝑘)(𝐬), 𝑘 > 0. (12)
+Thus, the evolution of the spatial intensity brought about by the diﬀu-
+sion of 𝜆 (𝐬) with respect to 𝜎 satisﬁes Eq. (11). Choose (𝐩) to satisfy 
+Eq. (9) and an arbitrary 𝑘 ∈ (0, ∞). By our assumption in Eq. (9), the 
+integral of both sides of Eq. (11) over (𝐩)
+∫(𝐩)
+𝜕
+𝜕𝑘 𝑢(𝐬, 𝑘)𝑑𝐬 = ∫(𝐩)
+𝛼∇2𝑢(𝐬, 𝑘) > 0. (13)
+By Leibniz rule on the left-hand side of Eq. (13), we have
+∫(𝐩)
+𝜕
+𝜕𝑘 𝑢(𝐬, 𝑘)𝑑𝐬 = 𝑑
+𝑑𝑘 ∫(𝐩)
+𝑢(𝐬, 𝑘)𝑑𝐬
+⏟ ⏞⏞⏞⏞⏞⏞ ⏟ ⏞⏞⏞⏞⏞⏞ ⏟
+̃Λ(𝐩)
+. (14)
+Within (𝐩), the rate of change in quantity ̃Λ(𝐩) is greater than zero. 
+As a result, ̃Λ(𝐩) is strictly increasing on 𝑘 ∈ ℝ+ and by Binmore (1977, 
+Theorem 12.7)
+Λ(𝐩) < ̃Λ(𝐩), (15)
+holds for all ﬁnite 𝜎 > 0 as 𝑘 was chosen arbitrarily.1  
+5.  Variable scheduling of UUV surfacing
+Our proposed surfacing planner is comprised of two steps: 1) iden-
+tifying candidate surfacing locations; and 2) selecting the minimum 
+subset of candidate locations along a traversal to a goal location sub-
+ject to optimization constraints. Though the application we consider 
+is that of an UUV traversing to a known goal location, our approach 
+can be used to schedule stand-alone surfacings in-stride for applica-
+tions such as search/survey. This planner extends our approach in-
+troduced in Jimenez et al. (2023) by accounting for temporal varia-
+tions in maritime traﬃc in addition to spatial variations. An estimated 
+spatio-temporal process models expected maritime traﬃc for a typi-
+cal day and is used to quantify safety throughout the AO. In this sec-
+tion, we present our approach to dynamic scheduling of UUV surfacing 
+and our proposed adaptations that exploit temporal trends in maritime
+traﬃc.
+5.1.  Candidate surfacing locations
+Formally, we say that a location 𝐩𝑖, 𝑖 ∈ ℕ, during time interval 𝜏𝑖
+is a candidate surfacing location if the neighborhood (𝐩𝑖) about it 
+satisﬁes: 1) Eq. (9); and 2) 𝜈((𝐩𝑖), 𝜏𝑖) > 𝜖 , where 𝜖 is a user-deﬁned 
+threshold on minimum safety and neighborhood (𝐩𝑖) has user-deﬁned 
+uniform radius 𝑟. Due to temporal variations, the candidacy of some 
+locations does not hold for all 𝑡 ∈  . Therefore, to limit excessive re-
+jection of candidate locations, we evaluate each 𝜈((𝐩𝑖), 𝜏𝑖) for 𝜏𝑖 = ̂ 𝜏,
+where
+̂ 𝜏= min
+𝑡∈ ∫
+𝑡+Δ𝑡
+𝑡
+𝜆 (𝑡)𝑑𝑡. (16)
+Our approach requires that the goal location, 𝐩𝐺, satisfy Eq. (9) to avoid 
+the consequences brought about in Section 4.2. Moreover, the goal may 
+not be reachable for all 𝑡 ∈  . Therefore, we evaluate 𝜈((𝐩𝐺), 𝜏𝐺) for all 
+periods of duration Δ𝑡 to generate time-windows satisfying our safety 
+threshold.
+5.2.  Scheduling
+In general, our optimization criteria jointly minimize the num-
+ber of surfacings and distance traveled such that we satisfy any con-
+straints on navigation uncertainty and surfacing safety. Our optimiza-
+tion is an extension of the objective function for use with time-
+invariant, non-homogeneous Poisson process models presented in our 
+prior work (Jimenez et al., 2023). The development of our optimization 
+1 Note that the result of this proof holds for the converse case, i.e., the inte-
+gral over neighborhoods not satisfying Eq. (9) will decrease with uncertainty. 
+Thus, users relying on the diﬀusion of continuous positive deﬁnite functions 
+with the purpose of increasing/decreasing the value of an integral over any 
+subset should ensure compliance with Eq. (9). Otherwise, the convolution will 
+have the opposite eﬀect and, as an example in our application, will increase 
+safety with uncertainty. Hence, users cannot solely rely on Young’s Convolu-
+tion Inequality which, as is shown here, does not always hold on subsets of
+the functional space.
+Ocean Engineering 341 (2025) 122464 
+4 
+=====PAGE 5=====
+J.G. Jimenez et al.
+leverages functional relationships between distance, uncertainty, and 
+safety in Sections 4.1 and 4.2 to avoid scalarization of our goals which, 
+left unchanged, can lead to undesirable paths for diﬀerent AOs.
+5.2.1.  Standard scheduling
+Assume that the UUV ingresses at (𝐩1, 𝜏1) and is tasked with reaching 
+a goal location 𝐩𝐺 at any achievable time with ﬁxed average leg-speed 
+𝑤 (speed between surfacings). To facilitate the scheduling process, we 
+discretize time using 1-min increments and planning occurs on a multi-
+layer graph, where each layer corresponds to a unique time in an av-
+erage day. The nodes in each graph layer are candidate surfacing loca-
+tions. An edge between (𝐩𝑖, 𝜏𝑖) and (𝐩𝑖+1, 𝜏𝑖+1) is said to exist if 1) the 
+time window 𝜏𝑖+1 starts at
+𝑡𝑖+1 = 𝑡𝑖 + Δ𝑡 + 𝑑(𝐩𝑖, 𝐩𝑖+1)
+𝑤 ; (17)
+and 2) the uncertainty-conditioned safety satisﬁes ̃ 𝜈((𝐩𝑖+1), 𝜏𝑖+1) > 𝜖 . 
+In other words, a location 𝐩𝑖+1 is said to be reachable at time 𝜏𝑖+1 from 
+(𝐩𝑖, 𝜏𝑖) if the traversal is feasible in time and if the eﬀect of accumulated 
+uncertainty does not reduce safety to an unacceptable level.
+A candidate path  consists of a sequence of reachable candidate 
+surfacing locations along the way to the goal location. Without time-of-
+arrival restrictions, paths terminate at the 𝐩𝐺 at any reachable 𝜏𝐺. To dis-
+criminate between paths, we deﬁne a cost for traversing between surfac-
+ing locations along a feasible path that correspond to the edge weights 
+of our multi-layer graph. Speciﬁcally, we deﬁne the cost of traversing 
+from (𝐩𝑖, 𝜏𝑖) ∈  to another candidate location (𝐩𝑖+1, 𝜏𝑖+1) ∈  as
+Cost((𝐩, 𝜏𝑖) → (𝐩𝑖+1, 𝜏𝑖+1)) = 𝑑(𝐩𝑖, 𝐩𝑖+1)
+̃ 𝜈((𝐩𝑖+1), 𝜏𝑖+1) , (18)
+where 𝑑(⋅, ⋅) is the Euclidean distance. The cost function in Eq. (18) can 
+be interpreted as the uncertainty-conditioned distance between candi-
+date locations, which depends on both, the local intensity function and 
+distance from the previous surfacing location. Intuitively, our cost func-
+tion is the product of distance with a multiplier to penalize safety, or 
+the lack thereof, such that the cost for equidistant traversals increases 
+as safety decreases. Inverse-safety increases exponentially with the ex-
+pected number of vessels in (𝐩) × 𝜏, whereas risk (the complement of 
+safety) increases logarithmically. A penalty that increases exponentially 
+with the expected number of vessels is preferred to ensure that surfac-
+ing safety remains paramount. Principally, this conditioned distance in-
+creases with uncertainty as shown in Section 4.2. We say that the path 
+ ⋆ is optimal if it satisﬁes
+ ⋆ = min
+
+(|| − 1)
+(||−1)∑
+𝑖=1
+𝑑(𝐩𝑖, 𝐩𝑖+1)
+̃ 𝜈((𝐩𝑖+1), 𝜏𝑖+1) . (19)
+The objective function in Eq. (19) is unique in that distance, safety, 
+number of surfacings, and uncertainty are jointly penalized. We iden-
+tify the minimum number of surfacings with minimal deviations from 
+the path to the goal such that our uncertainty-induced safety constraint 
+is satisﬁed. Safety is expressed as a function of uncertainty, and un-
+certainty is a function of distance traveled. By placing a constraint on 
+uncertainty-induced safety, we increase the ﬂexibility in surfacing de-
+cisions. Therefore, redundant/ineﬃcient and repeatedly deferred sur-
+facings are avoided while minimizing path deviations. Appending an 
+additional surfacing along the path increases UUV exposure to vessels, 
+and a path with fewer surfacings satisfying our constraints is preferred if 
+it exists. A constraint on uncertainty may be desirable for some applica-
+tions such as survey/mapping, and such a constraint would be included 
+in our deﬁnition of a reachable edge. In our application, the role of un-
+certainty is emphasized when the UUV is near regions of high intensity 
+via lower safety and is less prominent near regions of minimal intensity. 
+Therefore, an explicit constraint on uncertainty is not included here.
+5.2.2.  Variable scheduling
+The inclusion of temporal variations in traﬃc density allows us to 
+introduce desirable features to our planner that increase versatility. In 
+particular, we enhance on-board autonomy by enabling the following 
+capabilities:
+a) Time-of-arrival (TOA), e.g., time window 𝜏⋆
+𝐺 ∈ [𝑡𝐺,1, 𝑡𝐺,2] or a speciﬁc 
+time 𝑡⋆
+𝐺.
+b) Choice of average leg-speed 𝐖 = [𝑤1, 𝑤2, … , 𝑤𝑖] to circumvent high 
+traﬃc times and achieve goal time-of-arrival constraints.
+The diﬀerence between our standard, spatio-temporal planner, and 
+our proposed extension mostly lies in restrictions to the optimization. 
+Firstly, allowing a user-speciﬁed time-of-arrival (TOA) is a trivial ex-
+tension and consists of optimizing a path that reaches a single goal-time 
+pair (𝐩𝐺, 𝑡⋆
+𝐺) or at any speciﬁed goal-time pairs (𝐩𝐺, 𝜏⋆
+𝐺 ) in a desired time-
+window. Lastly, whereas departing from (𝐩𝑖, 𝜏𝑖) toward 𝐩𝑖+1 would occur 
+only during a single 𝜏𝑖+1 as deﬁned by Eq. (17), we now gain the ﬂex-
+ibility to arrive at 𝐩𝑖+1 earlier and later depending on the chosen leg-
+speed. Thus, the UUV can speed up and delay a surfacing to allow for 
+more favorable traﬃc conditions and satisfy time-of-arrival constraints. 
+To accommodate our proposed features, we expand our planning graph 
+and include all feasible edges between a starting location-time pair and 
+a subsequent location for all time windows reachable by admissible ve-
+locities. An illustration of our graph is presented in Fig. 1 showing the 
+relation between reachable location-time pairs for surfacings at various 
+speeds.
+6.  Numerical illustration
+We present the performance of our approach by using real maritime 
+traﬃc data to ﬁt our model that is used to plan a sequence of surfacings 
+along the way to a goal location. Data captured at a later date is used 
+to evaluate performance with respect to uncertainty-induced safety.
+6.1.  Data acquisition
+We use historical maritime traﬃc data captured by AIS to estimate 
+our spatio-temporal intensity function. Time-stamped GPS coordinates 
+of vessels comprise AIS data. As of 2018, AIS data includes information 
+on vessel types ranging from large commercial ships to most smaller 
+recreational craft that go beyond two miles from the coast. AIS data 
+typically contains information on vessel identity and it is possible to 
+ﬁt a trajectory-based spatio-temporal point process as shown in Moradi 
+and Mateu (2018). As our approach seeks the expected rate of vessel 
+presence in unit time and area, we use the STPP package in the R 
+programming language to estimate our model (Gabriel et al., 2013). 
+STPP uses a kernel density estimation (KDE) approach and is imple-
+mented with a bandwidth of 100 meters for the spatial intensity func-
+tion, a typical resolution for our application (Pereira et al., 2013). We 
+Fig. 1. Illustration of time-indexed multi-layer planning graph.
+Ocean Engineering 341 (2025) 122464 
+5 
+=====PAGE 6=====
+J.G. Jimenez et al.
+Fig. 2. Southern California AO model. (a) Vessel spatial intensity (spatial rate of ship contacts for a typical day). (b) Vessel temporal intensity (temporal rate of ship 
+contacts for a typical day).
+choose KDE to ﬁt the spatial intensity primarily because it is an eﬀective, 
+non-parametric approach that allows our framework to be used with-
+out subjecting the user to extensive parameter tuning from one AO to
+another.
+Our model characterizes maritime traﬃc for a typical day and re-
+quires a periodic kernel to avoid discontinuity at the start/end of a pe-
+riod. Typical kernels for periodic data include the wrapped Gaussian 
+and von Mises kernels. The von Mises distribution is the circular ana-
+logue of the Gaussian distribution and is well-suited for periodic data 
+due to its tractability and computational simplicity over the wrapped 
+Gaussian. However, the lighter tails of the von Mises distribution make 
+it ill-suited when applied to multi-modal data compared to a wrapped 
+Gaussian mixture. Preliminary analysis of the AIS data shows that mar-
+itime traﬃc intensity is generally uni-modal, rising and falling once 
+a day. Therefore, we use a von Mises kernel to estimate the tempo-
+ral intensity with concentration parameter 𝜅 = 36. The concentration 
+parameter in a Von Mises distribution is analogous to the reciprocal 
+of the variance in a Gaussian distribution; the square root of which is 
+equivalent to the bandwidth of a Gaussian kernel. A concentration pa-
+rameter of 𝜅 = 36 is analogous to a bandwidth of a sixth of an hour,
+i.e., 10 mins.
+In this work, we use maritime traﬃc data from January 1 2018 to 
+May 31 2018 to estimate 𝜆(𝐬, 𝑡) in two separate AOs: 1) the waters be-
+tween the Los Angeles, California and Catalina Island, California USA; 
+and 2) the waters oﬀ of Southern New England, i.e., the state of Rhode 
+Island USA and Southern Massachusetts USA. The two AOs we consider 
+contain major shipping ports with signiﬁcant diﬀerences in traﬃc densi-
+ties that demonstrate the versatility and eﬃcacy of our proposed work. 
+Spatial and temporal components of the 𝜆(𝐬, 𝑡) for both AOs are shown 
+in Figs. 2(a) -3(b). During this period, 23,316 and 28,712 daily ship 
+contacts are recorded on average in the Southern California and South-
+ern New England AOs, respectively. Moreover, the rate of ship contacts 
+varies signiﬁcantly throughout both AOs. Therefore, we saturate the 
+color bar scale for values of 𝜆 (𝐬) above 0.5 in all spatial intensity ﬁgures 
+to aid in presentation.
+6.2.  Implementation & performance evaluation
+Several approaches ranging from modiﬁed variations of A* search, 
+reinforcement, and machine learning can be used to generate an opti-
+mal path. Optimization approaches are not a contribution of this work 
+and, as our approach reduced the optimization to an analogous shortest-
+path problem, we generate our planning graph, compute edge weights 
+and ﬁnd the shortest path using exhaustive search. We note that com-
+putational time for planning increases exponentially with the number 
+of candidate surfacing locations. The planner is implemented in MAT-
+LAB and ran on a Dell 5540 workstation laptop with an Intel Core i9 
+processor and 32GB of DDR4 RAM. On average, a path is generated 
+in approximately 6 mins using exhaustive search running solely on the 
+CPU. In each of our implementations, we restrict path duration to being 
+less than 24 h.
+Planning is carried out on a local tangent plane using North-East-
+Down coordinates. To reduce computational complexity and redun-
+dancy, candidate surfacing locations are sampled from a grid with a 
+spacing of 0.869 nautical miles (NM), i.e., about 1 statute mile. An ad-
+vantage of our approach is in removing the ﬁne-tuning of parameters to 
+enable the planner to identify a path consisting of a sequence of surfac-
+ing locations satisfying the user-deﬁned threshold on safety given the 
+UUV navigation performance and desired neighborhood radius. We do 
+not claim that the planner produces a global optimal path. Instead, our 
+planner identiﬁes the shortest path consisting of the minimum number 
+of surfacings along the way to a goal that satisﬁes the user constraints 
+for a given a grid from where candidate surfacing locations are sampled. 
+Thus, our choice of neighborhood radius is chosen arbitrarily and the 
+user can vary 𝑟 to satisfy safety requirements. Similarly, the void proba-
+bility threshold 𝜖 is chosen to: 1) be overly cautious and risk-averse; and 
+2) show the validity of our approach in choosing safe surfacing locations 
+in complex AOs with signiﬁcant traﬃc.
+To evaluate the weights of our multi-layer graph (i.e., cost of travers-
+ing between surfacing locations), we convolve our spatial intensity with 
+a Gaussian kernel as described in Section 4.1 to evaluate uncertainty-
+induced safety. The parameters used in our algorithm are shown in
+Table 1. The distances in the AO are suﬃciently small such that 
+a UUV equipped with a state-of-the-art navigation suite may sur-
+face at-most once. To increase the number of surfacings and evalu-
+ate the quality of surfacings, we assume that the on-board INS has 
+CEP performance of 10 %. Traﬃc rules are not considered in our 
+methodology as this work focuses on selecting surfacing events with 
+a high probability that no vessels are present when surfacing to ensure
+safety.
+In both AOs, AIS data from March 2019 and March 2022 is used as 
+evaluation periods and we simulate a UUV traversing a path to eval-
+uate performance. In the USA, local time changes by an hour every 
+second Sunday in March (daylight savings time). As the spatial inten-
+sity is in UTC time, the time shift part way through the evaluation 
+period further increases the challenge of maintaining surfacing safety 
+Ocean Engineering 341 (2025) 122464 
+6 
+=====PAGE 7=====
+J.G. Jimenez et al.
+Fig. 3. Southern New England AO model. (a) Vessel spatial intensity (spatial rate of ship contacts for a typical day). (b) Vessel temporal intensity (temporal rate of 
+ship contacts for a typical day).
+Table 1 
+User-speciﬁed parameters.
+ Parameter  Description  Value
+ Neighborhood 𝑟  Minimum safe distance 0.5 NM radius  to vessels
+ Void probability 𝜖  Threshold on minimum 0.96 threshold  surfacing safety
+ Navigation CEP 𝜙  INS uncertainty rate 10 (non-stationary)  as a % of distance
+Surface time Δ𝑡  Expected time duration 5 min on the surface
+ Admissible 𝐖  Set of available 1 − 3  kts with
+ speeds  UUV speeds 0.5 kt increments
+within user-speciﬁed bounds. Performance is evaluated as follows. Let 
+ ⋆ = (𝐩1, 𝜏1), (𝐩2, 𝜏2), … , (𝐩𝐺, 𝜏𝐺) be the sequence of surfacing locations 
+chosen in our optimization. For a each day in our evaluation time win-
+dow, we sample ̂𝐩𝑖 ∼ 𝑔𝜎 (𝐩𝑖) at each 𝐩𝑖 ∈  ⋆ ⧵ {𝐩1}, and check if the 
+neighborhood about ̂𝐩𝑖 contained any vessels during 𝜏𝑖. This process is 
+repeated 1000 times each day, and our metric is the percentage of times 
+that the surfacing neighborhoods are empty for the respective month. 
+This metric, which numerically evaluates the void probability, should 
+be consistent in satisfying our threshold 𝜖.
+6.3.  Case 1: Southern California AO
+We show the versatility of our planner by comparing paths and 
+statistics for traversals with variable speeds and time-of-arrival con-
+straints for a scenario in the Southern California AO. The ingress 
+location is (33.3137, −117.9966) decimal degrees (DD) and the goal
+location is (33.6593,-118.3153) DD. The distance from ingress to the 
+goal is 26.16 NM. With respect to the original intensity function that 
+is not conditioned on accumulated uncertainty, the goal is reachable 
+between 0248-1347 hrs. The ingress time is ﬁxed at 1700 hrs for each 
+implementation. A total of four implementations are used:
+a) Fixed speed of 2 kts and no time-of-arrival restriction (reference).
+b) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and no time-of-arrival 
+restriction.
+c) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and 0400-0500 time-of-
+arrival restriction.
+d) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and 1100-1200 time-of-
+arrival restriction.
+The path chosen by the implementations are shown Figs. 4(a)–7(b). 
+These ﬁgures show surfacings as markers and traversals between surfac-
+ings are shown as color-coded line segments denoting the chosen leg-
+speed. Performance of our optimization cannot be extrapolated solely 
+from ﬁgures of the spatial intensity, and accompanying ﬁgures are 
+shown that outline traversals using the relevant segments of the tem-
+poral intensity. Performance statistics of each implementation is shown 
+in Table 2.
+Surfacing locations chosen for the single speed implementation are 
+similar to the second implementation with variable speed and no TOA 
+restriction. We note that the two surfacings along the way to the goal 
+occur slightly closer to established shipping lanes in the second imple-
+mentation, which is able to slow down and take advantage of lower 
+temporal intensity periods. The 0400-0500 hrs arrival window restricts 
+the vehicle and requires surfacing during higher temporal intensity pe-
+riods than in the ﬁrst two implementations. Thus, a third surfacing is 
+scheduled to reduce uncertainty prior to arriving at the goal. The 1100-
+1200 hrs arrival window coincides with the highest temporal intensity 
+period of all implementations. However, as the TOA window occurs at 
+a much later time, the optimization takes advantage of the lowest pe-
+riod of temporal intensity for surfacing by selecting a lower speed. As 
+a result, the ﬁrst surfacing is scheduled much later than in the other 
+implementations. As shown in Table 2, the safety of each surfacing in 
+all implementations exceeds our lower bound and numerically validates 
+our uncertainty-induced safety approach.
+6.4.  Case 2: Southern New England AO
+Similar to our results in Section 6.3, we compare paths and statistics 
+for traversals with variable speeds and time-of-arrival constraints. In this 
+case, we adopt Southern New England as our AO. The ingress location 
+is (41.0961, −70.8604) DD and the goal location is (41.4063,-71.1847) 
+DD. The distance from ingress to the goal is 23.7 NM. With respect to 
+the original intensity function that is not conditioned on accumulated 
+uncertainty, the goal is reachable at all hours. However, we note that a 
+traverse of ≈ 11 NM results in suﬃcient accumulated uncertainty such 
+that the goal is no longer reachable at any time. The ingress time is ﬁxed 
+at 1200 hrs for each implementation. A total of four implementations are 
+used:
+Ocean Engineering 341 (2025) 122464 
+7 
+=====PAGE 8=====
+J.G. Jimenez et al.
+Fig. 4. Southern California AO. Trajectory path, chosen speeds, and surfacing locations chosen by ﬁxed speed, no time-of-arrival restrictions implementation: (a) 
+projected onto spatial intensity; (b) outlined onto temporal intensity.
+Fig. 5. Southern California AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed, no time-of-arrival restrictions implementation: (a) 
+projected onto spatial intensity; (b) outlined onto temporal intensity.
+Fig. 6. Southern California AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed, time-of-arrival window of 0400-0500 hrs UTC 
+implementation: (a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Ocean Engineering 341 (2025) 122464 
+8 
+=====PAGE 9=====
+J.G. Jimenez et al.
+Fig. 7. Southern California AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed with time-of-arrival window of 1100-1200 hrs UTC 
+implementation: (a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Table 2 
+Southern California AO Performance Statistics.
+Speeds Arrival Mission Distance  Avg. % of Surfacings with Empty (𝐩𝑖) (𝜖 = 96 %)
+ window  time  traveled  March 2019  March 2022
+ Srf. 1  Srf. 2  Srf. 3  Goal  Srf. 1  Srf. 2  Srf. 3  Goal
+2 kts  Any 13.5 hrs 26.97 NM 99.00 99.98  – 96.14 99.42 100  – 99.45
+1 − 3 kts  Any 16.25 hrs 26.68 NM 97.07 99.98  – 100 98.63 99.43  – 100
+1 − 3 kts  0400-0500 12 hrs 26.99 NM 98.80 99.99 99.66 100 99.44 99.96 100 96.97
+1 − 3 kts  1100-1200 18.25 hrs 27.25 NM 98.37 99.63  – 97.22 99.84 100  – 100
+a) Fixed speed of 2 kts and no time-of-arrival restriction (reference).
+b) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and no time-of-arrival 
+restriction.
+c) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and 0000-0100 time-of-
+arrival restriction.
+d) Variable speed from 𝐖 = [1, 1.5, 2, 2.5, 3] kts and 0700-0800 time-of-
+arrival restriction.
+The path chosen by the implementations are shown Figs. 8(a)–11(b). 
+These ﬁgures show surfacings as markers and traversals between surfac-
+ings are shown as color-coded line segments denoting the chosen leg-
+speed. Performance of our optimization cannot be extrapolated solely 
+from ﬁgures of the spatial intensity and accompanying ﬁgures are shown 
+that outline traversals using the relevant segments of the temporal in-
+tensity. Performance statistics for each implementation are shown in 
+Table 3.
+Compared to the ﬁxed speed implementation, the variable speed 
+with no TOA restriction implementation is able to slow down to take 
+advantage of more favorable times and take a shorter trajectory. The 
+variable speed with a TOA window of 0000-0100 hrs implementation is 
+also shown to leverage a slower initial traversal to surface at times with 
+a lower temporal intensity. This can be seen by comparing Figs. 8(b) and 
+10(b), which show that the ﬁrst and second surfacing take place about 
+an hour after they occur in the ﬁxed speed implementation. The imple-
+mentation with a TOA window between 0700-0800 hrs has more time 
+to arrive at the goal, and the slowest admissible speed is chosen for the 
+initial leg. The slower speed allows the UUV to arrive at the ﬁrst and sec-
+ond surfacing during a period of minimum temporal intensity. Hence, 
+we see that the distance to the ﬁrst surfacing is the greatest among the 
+implementations.
+All in all, each implementation shows the common behavior of an 
+initial surfacing in a safe region followed by a nearby second surfac-
+ing shortly after and prior to the ﬁnal traversal. This behavior allows 
+the second surfacing to take place as close as possible to the northern 
+shipping lane and limits the accumulation of uncertainty in the ﬁnal leg 
+to the goal location. The area near the goal is hazardous to the UUV 
+and a traversal of more than a few nautical miles results in an unreach-
+able goal. The behavior of successive surfacings, with the second being 
+chosen immediately before a traversal through a high-intensity region, 
+ensure that the UUV can safely surface at the goal.
+6.5.  Discussion
+Due to the impact to maritime traﬃc attributed by the global 
+events in 2020, this work did not consider 2020 and 2021 periods for
+performance evaluation. The performance of a model-based algorithm is 
+dependent on the ﬁdelity between the model and the phenomena it char-
+acterizes. Although outside of the scope of this work, we refer the reader 
+to approaches such as those shown in Kim et al. (2023b,a), which use a 
+stochastic intensity function that can account for uncertainty between 
+historical and future data. The reader should ensure that historical data 
+used for model ﬁtting generally follows maritime traﬃc patterns at the 
+time of use, or accounts for any associated uncertainty.
+Real-time observations of local traﬃc from on-board sensors and re-
+cent AIS data can be used to update 𝜆(𝐬, 𝑡) and mitigate model discrep-
+ancies. Though out of the scope of this work, given the speed of the ve-
+hicles we consider and vast distances involved, in-stride model updates 
+and re-planning is feasible in near-real time relative to the mission as a 
+whole. We note that extension of this framework for in-stride updates 
+may include the possibility of remaining surfaced or submerged during 
+re-planning. The latter should account for the uncertainty accumulated 
+Ocean Engineering 341 (2025) 122464 
+9 
+=====PAGE 10=====
+J.G. Jimenez et al.
+Fig. 8. Southern New England AO. Trajectory path, chosen speeds, and surfacing locations chosen by ﬁxed speed, no time-of-arrival restrictions implementation: 
+(a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Fig. 9. Southern New England AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed, no time-of-arrival restrictions implementation: 
+(a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Fig. 10. Southern New England AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed, time-of-arrival window of 0000-0100 hrs UTC 
+implementation: (a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Ocean Engineering 341 (2025) 122464 
+10 
+=====PAGE 11=====
+J.G. Jimenez et al.
+Fig. 11. Southern New England AO. Trajectory path, chosen speeds, and surfacing locations chosen by variable speed, time-of-arrival window of 0700-0800 hrs UTC 
+implementation: (a) projected onto spatial intensity; (b) outlined onto temporal intensity.
+Table 3 
+Southern New England AO performance statistics.
+Speeds Arrival Mission Distance  Avg. % of Surfacings with Empty (𝐩𝑖) (𝜖 = 96 %)
+ window  time  traveled  March 2019  March 2022
+ Srf. 1  Srf. 2  Goal  Srf. 1  Srf. 2  Goal
+2 kts  Any 13.08 hrs 26.18 NM 99.68 99.60 97.75 99.30 100 99.10
+1 − 3 kts  Any 18.00 hrs 23.70 NM 99.29 100 98.90 99.60 100 99.98
+1 − 3 kts  0000-0100 13.00 hrs 23.88 NM 99.55 99.90 97.76 99.65 100 99.09
+1 − 3 kts  0700-0800 19.17 hrs 23.86 NM 99.66 100 100 99.42 100 99.97
+while submerged as part of the uncertainty along the way to the next 
+surfacing.
+Our minimum safety threshold of 𝜖 = 0.96 is chosen to further in-
+crease the complexity of the problem at hand. The number of candidate 
+and reachable surfacing locations decreases as 𝜖 increases. Our choice 
+of threshold may result in failure to produce a path in environments 
+with signiﬁcant maritime traﬃc. As discussed and shown in our previ-
+ous work (Jimenez et al., 2023), initial planning failure can be addressed 
+by decreasing the minimum safe distance to vessels, the minimum safety 
+threshold, or both.
+We report that some of the trajectories we evaluated in initial tests 
+for the California AO resulted in a violation of our safety constraint, 
+with a minimum safety as low as 93 % for some surfacings. The discrep-
+ancies are mostly found when evaluating using the March 2022 data 
+set. Maritime traﬃc had somewhat recovered in 2022. However, no-
+table disagreements between the model and data exist. In particular, the 
+holding patterns in Northeast corner of our AO appear tightly gathered 
+in 2018 and 2019. Data from 2022 show a greater spacing between ves-
+sels and the holding pattern extends Southeast an additional ≈ 3.5 NM. 
+Though not presented in our results, we note that stop-&-loiter func-
+tionality can be included in our framework as a special case of the vari-
+able speed implementation, i.e., 𝑤0 = 0 kts. Stop-&-loiter functionality 
+can be generally approached in three diﬀerent ways: 1) The vehicle 
+reaches a location 𝐩𝑖 and only surfaces immediately before departing 
+for 𝐩𝑖+1; 2) The vehicle surfaces at location 𝐩𝑖 upon arrival, then sub-
+merges to loiter for a chosen duration before departing for 𝐩𝑖+1; and 3) 
+The vehicle surfaces at location 𝐩𝑖 upon arrival, submerges to loiter for a 
+chosen duration and re-surfaces immediately before departing for 𝐩𝑖+1. 
+In each of these possibilities, the UUV can continuously maneuver while 
+submerged to maintain some estimated distance to the loiter location or 
+perform a stationary loiter. The relationship between uncertainty and 
+distance traveled in Section 4.1 holds for rectilinear trajectories and the 
+rate typically decreases for maneuvering paths. A stationary loiter only 
+using inertial sensors for position estimation may be preferred to min-
+imize energy consumption at the cost of higher navigation error-rate. 
+Any variation of stop-&-loiter behavior can be adapted to our frame-
+work by: 1) including additional uncertainty growth models to account 
+for inertial-only and maneuvering loiters; 2) augmenting candidate sur-
+facing nodes with a submerged/surfaced indicator; and 3) creating self-
+looping edges in the planning graph for each 𝐩𝑖 and all graph layers 
+(time index). The uncertainty accumulated during loiter is combined 
+with the uncertainty accumulated since the last surfacing and is used to 
+quantify uncertainty-induced safety in Eq. (18).
+An optimization with respect to ingress time is also possible in 
+our framework. Feasible criteria for such an optimization can be: 1) 
+number of surfacings; 2) total distance traveled; 3) total mission time; 
+and 4) safety. A user speciﬁes the optimization criterion or a collec-
+tion of criterion to prioritize. We note that identifying the best ingress 
+time is challenging when considering more than a single optimization 
+criterion. Methods for multi-objective optimization, such as scalariza-
+tion and Pareto optimization, can be used to emphasize priority of 
+some criteria over others. Another approach may deﬁne a new objec-
+tive function that depends on the aforementioned criteria. For exam-
+ple, the number of surfacings, distance traveled, and mission time can 
+be used to compute expected UUV energy expenditure for a candidate
+path.
+7.  Conclusion
+A novel approach for scheduling when and where to surface UUVs 
+is proposed. This approach extends our prior work that leverages point 
+Ocean Engineering 341 (2025) 122464 
+11 
+=====PAGE 12=====
+J.G. Jimenez et al.
+process models to quantify the safety of surfacing based on historical 
+maritime traﬃc by accounting for temporal variations. Modeling the 
+role that UUV position uncertainty has on safety is the primary basis for 
+our formulation and balances the beneﬁt of surfacing and that of remain-
+ing submerged. This work provides a formal analysis and proves that 
+our model for uncertainty-induced safety accurately captures the role 
+of uncertainty in planning. Our approach drives the utility of surfacing 
+as a function of uncertainty to eliminate ineﬃcient and insuﬃcient sur-
+facing decisions. We further extend our approach by admitting greater 
+UUV action such as variable speed and user-speciﬁed time-of-arrival. 
+We present possible extensions, such as stop-&-loiter functionality and 
+ingress time optimization with respect to multiple criteria to further in-
+crease versatility. Two separate AOs are used to asses our work: South-
+ern California and Southern New England, USA. We employ maritime 
+traﬃc data from January 1st through April 30th, 2018 to estimate our 
+model that is used for planning. The performance and versatility of our 
+approach is evaluated numerically by simulating an UUV traversing the 
+selected paths each day in our evaluation periods of March 2019 and 
+2022. The results show that our approach selects the minimum number 
+of surfacings along a path at the best time and location to satisfy safety 
+and time-of-arrival constraints.
+CRediT authorship contribution statement
+Jorge G. Jimenez: Writing – review & editing, Writing – origi-
+nal draft, Visualization, Validation, Supervision, Software, Resources, 
+Project administration, Methodology, Investigation, Funding acquisi-
+tion, Formal analysis, Data curation, Conceptualization; Ethan N. 
+Evans: Writing – review & editing, Formal analysis; Matthew J. Bays:
+Writing – review & editing, Methodology; Daniel J. Stilwell: Writing 
+– review & editing; Mingyu Kim: Writing – review & editing; Harun 
+Yetkin: Writing – review & editing.
+Declaration of competing interest
+The authors declare that they have no known competing ﬁnancial 
+interests or personal relationships that could have appeared to inﬂuence 
+the work reported in this paper. 
+Acknowledgments
+The work of J.G. Jimenez, E.N. Evans, and M.J. Bays was supported 
+by the Science, Mathematics, and Research for Transformation (SMART) 
+Seed grant and the Oﬃce of the Under Secretary of Defense for Research 
+and Engineering (OUSD(R&E)). The contributions of D.J. Stilwell, H. 
+Yetkin, and M. Kim are supported in part by the Oﬃce of Naval Re-
+search via grant N00014-20-1-2845.
+References
+Bar-Shalom, Y., Li, X.R., Kirubarajan, T., 2001. Estimation with Applications to Tracking 
+and Navigation. John Wiley & Sons, Inc. 
+Berger, R., Casella, G., 2001. Statistical Inference. Duxbury Press, Florence, AL. 2 edition.
+Binmore, K.G., 1977. Mathematical Analysis. Cambridge University Press, Cambridge, 
+England. 
+Chiu, S.N., Stoyan, D., Kendall, W.S., Mecke, J. (Eds.), 2013. Stochastic Geometry and its 
+Applications. Wiley. 
+Donandt, K., Bottger, K., Soﬀker, D., 2022. Short-term inland vessel trajectory prediction 
+with encoder-decoder models. In: 2022 IEEE 25th International Conference on Intelli-
+gent Transportation Systems (ITSC). IEEE, p. 974–979. 
+Evans, L.C., 2010. Partial Diﬀerential Equations. Graduate studies in mathematics, Amer-
+ican Mathematical Society, Providence, RI. 2 edition. 
+Gabriel, E., Rowlingson, B., Diggle, P., 2013. stpp: an R package for plotting, sim-
+ulating and analyzing spatio-temporal point patterns. J. Stat. Softw. 53 (2).
+https://doi.org/10.18637/jss.v053.i02
+González, J.A., Rodríguez-Cortés, F.J., Cronie, O., Mateu, J., 2016a. Spatio-temporal point 
+process statistics: a review. Spat. Stat. 18, 505-544. 
+Hollinger, G.A., Pereira, A.A., Binney, J., Somers, T., Sukhatme, G.S., 2015. Learning un-
+certainty in ocean current predictions for safe and reliable navigation of underwater 
+vehicles. J. Field Rob. 33 (1), 47–66. 
+Jalving, B., Gade, K., Svartveit, K., Willumsen, A., Sørhagen, R., 2004. DVL velocity aiding 
+in the HUGIN 1000 integrated inertial navigation system. Model. Identif. Contr. Norw. 
+Res. Bull. 25 (4), 223–236. 
+Jimenez, J.G., Bays, M.J., Stilwell, D.J., Yetkin, H., Kim, M., 2023. Optimizing unmanned 
+underwater vehicle surfacing using a Poisson process. In: OCEANS 2023 - MTS/IEEE 
+U.S. Gulf Coast, pp. 1–8. 
+Kim, M., Yetkin, H., Stilwell, D.J., Jimenez, J., Shrestha, S., Stark, N., 2023a. Toward 
+optimal placement of spatial sensors to detect Poisson-distributed targets. IEEE Access 
+11, 121991–121998. 
+Kim, M., Yetkin, H., Stilwell, D.J., Jimenez, J.G., 2023b. Planned placement of spatial sen-
+sors for detection of stochastic targets. In: Proc. SPIE Defense + Commercial Sensing. 
+SPIE. 
+Kingman, J.F.C., 1992. Poisson Processes. Oxford Studies in Probability, Clarendon Press, 
+Oxford, England. 
+Kinsey, J., Eustice, R., Whitcomb, L., 2006. A survey of underwater vehicle navigation: 
+recent advances and new challenges. In: Proc. 7th IFAC Conference of Manoeuvring 
+and Control of Marine Craft, (vol. 88, pp. 1–12). 
+Moradi, M., Mateu, J., 2018. Trajectories: classes and methods for trajectory data
+https://api.semanticscholar.org/CorpusID:55080102.
+Pallotta, G., Vespe, M., Bryan, K., 2013. Vessel pattern knowledge discovery from AIS data: 
+a framework for anomaly detection and route prediction. Entropy 15 (6), 2218-2245. 
+Paull, L., Saeedi, S., Seto, M., Li, H., 2014. AUV navigation and localization: a review. 
+IEEE J. Oceanic Eng. 39 (1), 131–149. 
+Pereira, A.A., Binney, J., Hollinger, G.A., Sukhatme, G.S., 2013. Risk-aware path planning 
+for autonomous underwater vehicles using predictive ocean models. J. Field Rob. 30 
+(5), 741–762. 
+Pereira, A.A., Binney, J., Jones, B.H., Ragan, M., Sukhatme, G.S., 2011. Toward risk aware 
+mission planning for autonomous underwater vehicles. In: 2011 IEEE/RSJ Interna-
+tional Conference on Intelligent Robots and Systems. IEEE. 
+Ristic, B., La Scala, B., Morelande, M., Gordon, N., 2008. Statistical analysis of motion 
+patterns in AIS data: anomaly detection and motion prediction. In: 2008 11th Interna-
+tional Conference on Information Fusion, pp. 1–7. 
+Snyder, D.L., Miller, M.I., 1995. Random Point Processes in Time and Space. Springer 
+Texts in Electrical Engineering, Springer, New York, NY. 2 edition. 
+Wang, W., Xiong, W., Ouyang, X., Chen, L., 2024. TPTrans: vessel trajectory prediction 
+model based on transformer using ais data. ISPRS Int. J. Geoinf. 13 (11), 400. 
+Zhang, Y., Li, W., 2022. Dynamic maritime traﬃc pattern recognition with online cleaning, 
+compression, partition, and clustering of AIS data. Sensors 22 (16), 6307. 
+Ocean Engineering 341 (2025) 122464 
+12 
