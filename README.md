@@ -6,6 +6,8 @@ A Python implementation of the surfacing-scheduling algorithm from:
 > **"Optimal UUV surfacing in uncertain environments with spatio-temporal
 > maritime traffic"**, *Ocean Engineering* 341 (2025) 122464.
 
+10.1016/j.oceaneng.2025.122464
+
 The planner schedules **when and where** an unmanned underwater vehicle (UUV)
 should surface for a GPS fix on its way to a goal, trading off accumulating
 navigation uncertainty against the risk of colliding with surface vessels.
